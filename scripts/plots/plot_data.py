@@ -7,7 +7,9 @@ import logging
 import os
 import re
 import sys
+import textwrap
 from pathlib import Path
+from typing import Iterable
 
 import matplotlib
 
@@ -50,7 +52,9 @@ def _column_expression(
     return sql.SQL("{} AS {}").format(sql.Identifier(column), sql.Identifier(alias))
 
 
-def load_balance_sheet_data(connection: psycopg.Connection) -> pd.DataFrame:
+def load_balance_sheet_data(
+    connection: psycopg.Connection,
+) -> tuple[pd.DataFrame, dict[int, list[str]]]:
     """Încarcă doar familia WEB_BL_BS_SL, nu toate formularele financiare."""
     with connection.cursor() as cursor:
         cursor.execute(
@@ -88,6 +92,27 @@ def load_balance_sheet_data(connection: psycopg.Connection) -> pd.DataFrame:
             "cu coloanele cui și year."
         )
 
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT year, source_path FROM dataset_imports "
+            "WHERE table_name = ANY(%s) AND rows_inserted > 0 AND year IS NOT NULL "
+            "ORDER BY year, source_path",
+            (selected_tables,),
+        )
+        import_sources = cursor.fetchall()
+
+    source_files_by_year: dict[int, list[str]] = {}
+    for year, source_path in import_sources:
+        filename = str(source_path).replace("\\", "/").rsplit("/", 1)[-1]
+        filenames = source_files_by_year.setdefault(int(year), [])
+        if filename not in filenames:
+            filenames.append(filename)
+    if not source_files_by_year:
+        raise RuntimeError(
+            "Nu au fost găsite nume de fișiere-sursă în dataset_imports "
+            "pentru tabelele selectate."
+        )
+
     print(f"Tabele de bilanț utilizate: {', '.join(selected_tables)}")
     statement = sql.SQL(" UNION ALL ").join(queries)
     frames: list[pd.DataFrame] = []
@@ -98,7 +123,8 @@ def load_balance_sheet_data(connection: psycopg.Connection) -> pd.DataFrame:
 
     if not frames:
         raise RuntimeError("Tabelele de bilanț înregistrate nu conțin rânduri.")
-    return normalize_data(pd.concat(frames, ignore_index=True))
+    data = normalize_data(pd.concat(frames, ignore_index=True))
+    return data, source_files_by_year
 
 
 def normalize_data(data: pd.DataFrame) -> pd.DataFrame:
@@ -150,14 +176,44 @@ def normalize_data(data: pd.DataFrame) -> pd.DataFrame:
     return normalized
 
 
-def _save_figure(figure: plt.Figure, output_path: Path) -> None:
-    figure.tight_layout()
+def _source_captions_for_years(
+    source_files_by_year: dict[int, list[str]], years: Iterable[int]
+) -> list[str]:
+    captions = [
+        f"{year}: {filename}"
+        for year in sorted({int(year) for year in years})
+        for filename in source_files_by_year.get(int(year), [])
+    ]
+    if not captions:
+        raise RuntimeError("Nu există fișiere-sursă pentru anii afișați în grafic.")
+    return captions
+
+
+def _save_figure(
+    figure: plt.Figure, output_path: Path, source_files: list[str]
+) -> None:
+    source_text = "Fișiere sursă (an: nume): " + "; ".join(source_files)
+    source_lines = textwrap.wrap(source_text, width=125, break_long_words=False)
+    bottom_margin = min(0.32, max(0.12, 0.06 + 0.025 * len(source_lines)))
+    figure.tight_layout(rect=(0, bottom_margin, 1, 1))
+    figure.text(
+        0.01,
+        0.01,
+        "\n".join(source_lines),
+        ha="left",
+        va="bottom",
+        fontsize=7,
+    )
     figure.savefig(output_path, dpi=160, bbox_inches="tight")
     plt.close(figure)
     print(f"Grafic salvat: {output_path}")
 
 
-def plot_annual_coverage(data: pd.DataFrame, output_dir: Path) -> None:
+def plot_annual_coverage(
+    data: pd.DataFrame,
+    output_dir: Path,
+    source_files_by_year: dict[int, list[str]],
+) -> None:
     annual_counts = data.groupby("year")["cui"].nunique().sort_index()
     figure, axis = plt.subplots(figsize=(11, 5))
     years = annual_counts.index.to_numpy()
@@ -172,10 +228,18 @@ def plot_annual_coverage(data: pd.DataFrame, output_dir: Path) -> None:
     axis.yaxis.set_major_formatter(
         FuncFormatter(lambda value, _: f"{value:,.0f}")
     )
-    _save_figure(figure, output_dir / "annual_cui_coverage.png")
+    _save_figure(
+        figure,
+        output_dir / "annual_cui_coverage.png",
+        _source_captions_for_years(source_files_by_year, annual_counts.index),
+    )
 
 
-def plot_financial_distributions(data: pd.DataFrame, output_dir: Path) -> None:
+def plot_financial_distributions(
+    data: pd.DataFrame,
+    output_dir: Path,
+    source_files_by_year: dict[int, list[str]],
+) -> None:
     figure, axes = plt.subplots(2, 1, figsize=(11, 9), sharex=True)
     series = (
         ("revenue", "Cifră de afaceri netă", "#4472C4"),
@@ -205,10 +269,21 @@ def plot_financial_distributions(data: pd.DataFrame, output_dir: Path) -> None:
     axes[-1].set_xticks(sorted(data["year"].unique()))
     axes[-1].tick_params(axis="x", rotation=45)
     figure.suptitle("Distribuția anuală a indicatorilor financiari (scară symlog)")
-    _save_figure(figure, output_dir / "annual_financial_distributions.png")
+    financial_years = data.loc[
+        data[["revenue", "net_profit"]].notna().any(axis=1), "year"
+    ].unique()
+    _save_figure(
+        figure,
+        output_dir / "annual_financial_distributions.png",
+        _source_captions_for_years(source_files_by_year, financial_years),
+    )
 
 
-def plot_profit_loss_share(data: pd.DataFrame, output_dir: Path) -> None:
+def plot_profit_loss_share(
+    data: pd.DataFrame,
+    output_dir: Path,
+    source_files_by_year: dict[int, list[str]],
+) -> None:
     known = data.dropna(subset=["net_profit"]).copy()
     if known.empty:
         raise RuntimeError(
@@ -241,10 +316,18 @@ def plot_profit_loss_share(data: pd.DataFrame, output_dir: Path) -> None:
     axis.legend(loc="upper left")
     axis.set_xticks(shares.index)
     axis.tick_params(axis="x", rotation=45)
-    _save_figure(figure, output_dir / "profit_loss_share_by_year.png")
+    _save_figure(
+        figure,
+        output_dir / "profit_loss_share_by_year.png",
+        _source_captions_for_years(source_files_by_year, known["year"].unique()),
+    )
 
 
-def plot_caen_ranking(data: pd.DataFrame, output_dir: Path) -> None:
+def plot_caen_ranking(
+    data: pd.DataFrame,
+    output_dir: Path,
+    source_files_by_year: dict[int, list[str]],
+) -> None:
     categorized = data.dropna(subset=["caen"]).copy()
     categorized = categorized.loc[~categorized["caen"].isin(["0", ""])]
     if categorized.empty:
@@ -278,10 +361,18 @@ def plot_caen_ranking(data: pd.DataFrame, output_dir: Path) -> None:
     axes[1].xaxis.set_major_formatter(
         FuncFormatter(lambda value, _: f"{value:,.0f}")
     )
-    _save_figure(figure, output_dir / "caen_ranking.png")
+    _save_figure(
+        figure,
+        output_dir / "caen_ranking.png",
+        _source_captions_for_years(source_files_by_year, categorized["year"].unique()),
+    )
 
 
-def plot_cui_year_coverage(data: pd.DataFrame, output_dir: Path) -> None:
+def plot_cui_year_coverage(
+    data: pd.DataFrame,
+    output_dir: Path,
+    source_files_by_year: dict[int, list[str]],
+) -> None:
     years_per_cui = data.groupby("cui")["year"].nunique()
     distribution = years_per_cui.value_counts().sort_index()
 
@@ -295,7 +386,11 @@ def plot_cui_year_coverage(data: pd.DataFrame, output_dir: Path) -> None:
     axis.yaxis.set_major_formatter(
         FuncFormatter(lambda value, _: f"{value:,.0f}")
     )
-    _save_figure(figure, output_dir / "cui_year_coverage.png")
+    _save_figure(
+        figure,
+        output_dir / "cui_year_coverage.png",
+        _source_captions_for_years(source_files_by_year, data["year"].unique()),
+    )
 
     year_listing = (
         data.groupby("cui")["year"]
@@ -309,7 +404,12 @@ def plot_cui_year_coverage(data: pd.DataFrame, output_dir: Path) -> None:
     print(f"Fișier salvat: {output_path}")
 
 
-def plot_company_history(data: pd.DataFrame, cui: str, output_dir: Path) -> None:
+def plot_company_history(
+    data: pd.DataFrame,
+    cui: str,
+    output_dir: Path,
+    source_files_by_year: dict[int, list[str]],
+) -> None:
     company = data.loc[data["cui"] == cui].sort_values("year")
     if company.empty:
         raise ValueError(f"Nu a fost găsit un istoric de bilanț pentru CUI-ul {cui}.")
@@ -334,7 +434,11 @@ def plot_company_history(data: pd.DataFrame, cui: str, output_dir: Path) -> None
             FuncFormatter(lambda value, _: f"{value:,.0f}")
         )
     axes[-1].set_xticks(company["year"])
-    _save_figure(figure, output_dir / f"cui_{cui}_financial_history.png")
+    _save_figure(
+        figure,
+        output_dir / f"cui_{cui}_financial_history.png",
+        _source_captions_for_years(source_files_by_year, company["year"]),
+    )
     print(f"CUI-ul {cui} are date pentru anii: {', '.join(map(str, company['year']))}")
 
 
@@ -351,8 +455,11 @@ def main() -> None:
     parser.add_argument(
         "--output-dir",
         type=Path,
-        default=Path("plots"),
-        help="Directorul pentru grafice și lista CUI/an (implicit: plots).",
+        default=Path("plots") / "web_bl_bs",
+        help=(
+            "Directorul pentru grafice și lista CUI/an "
+            "(implicit: plots/web_bl_bs)."
+        ),
     )
     parser.add_argument(
         "--cui",
@@ -369,20 +476,20 @@ def main() -> None:
     plt.style.use(PLOT_STYLE)
 
     with connect() as connection:
-        data = load_balance_sheet_data(connection)
+        data, source_files_by_year = load_balance_sheet_data(connection)
 
     print(
         f"Au fost încărcate {len(data):,} înregistrări CUI/an pentru "
         f"{data['cui'].nunique():,} CUI-uri, din anii "
         f"{data['year'].min()}–{data['year'].max()}."
     )
-    plot_annual_coverage(data, args.output_dir)
-    plot_financial_distributions(data, args.output_dir)
-    plot_profit_loss_share(data, args.output_dir)
-    plot_caen_ranking(data, args.output_dir)
-    plot_cui_year_coverage(data, args.output_dir)
+    plot_annual_coverage(data, args.output_dir, source_files_by_year)
+    plot_financial_distributions(data, args.output_dir, source_files_by_year)
+    plot_profit_loss_share(data, args.output_dir, source_files_by_year)
+    plot_caen_ranking(data, args.output_dir, source_files_by_year)
+    plot_cui_year_coverage(data, args.output_dir, source_files_by_year)
     if args.cui is not None:
-        plot_company_history(data, args.cui, args.output_dir)
+        plot_company_history(data, args.cui, args.output_dir, source_files_by_year)
 
 
 if __name__ == "__main__":
