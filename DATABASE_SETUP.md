@@ -174,6 +174,31 @@ python scripts\test_postgres.py
 This inserts the deterministic test CUI `99999999` into `firme` if it is not
 already present and verifies that it can be read back.
 
+## Generating plots
+
+Install the project dependencies and generate the plots from the local
+PostgreSQL database:
+
+```powershell
+uv sync
+uv run python scripts\plot_data.py
+```
+
+The output directory defaults to `plots`. To use another output directory or
+also generate a financial-history plot for one CUI:
+
+```powershell
+uv run python scripts\plot_data.py --output-dir output\charts --cui 12345678
+```
+
+The script uses the same `POSTGRES_*` environment variables as the other
+database scripts. It writes five overview charts, a CUI/year coverage CSV,
+and—when `--cui` is supplied—an additional chart for that company. Missing
+financial values are not replaced with zero.
+
+For the source-table selection and chart calculation methodology, see
+[the Romanian plot methodology](docs/metodologia-graficelor.md).
+
 ## Creating a new dump
 
 To share a later database snapshot:
