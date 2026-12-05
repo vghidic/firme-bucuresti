@@ -210,6 +210,7 @@ analysis with:
 uv run python -m scripts.plots.plot_firme_profile
 uv run python -m scripts.plots.plot_additional_families
 uv run python -m scripts.analysis.analyze_cui_overlaps
+uv run python -m scripts.analysis.build_combined_tables
 ```
 
 By default, the scripts write to `plots\profile`, `plots\additional`, and
@@ -232,12 +233,53 @@ All chart labels and source footers are Romanian. The overlap script compares
 financial values only for the compatible `web_bl_bs_sl` and `web_uu` families
 and only when an exact CUI/year match exists.
 
+The combined-table generator creates or refreshes its owned tables in the
+PostgreSQL `analysis` schema. It builds a chronological CUI/family/year table,
+a CUI/family coverage table, all cross-family observation pairs within a
+two-year gap, and pair/correlation summaries. It preserves source tables,
+filenames, raw metric text, and each observation's year; it does not reduce a
+CUI to a single selected pair. Re-run the command whenever source data changes.
+The year-gap threshold can be changed with `--max-year-gap`, for example:
+
+```powershell
+uv run python -m scripts.analysis.build_combined_tables --max-year-gap 1
+```
+
+The correlation summary is descriptive. It compares only the mapped revenue
+and profit-minus-loss metrics when both sides have values, and reports both
+pair-weighted and CUI-mean Pearson correlations to expose repeated-pair
+weighting. It does not report statistical significance or establish causality.
+
+### Plotting the combined analysis
+
+After building the combined tables, generate their six charts with:
+
+```powershell
+uv run python -m scripts.plots.plot_combined_tables
+```
+
+The charts are written to `plots\combined` by default. To choose another
+directory, pass `--output-dir`, for example:
+
+```powershell
+uv run python -m scripts.plots.plot_combined_tables --output-dir output\combined
+```
+
+The script reads only the persisted `analysis` tables; it does not rebuild
+them or read source CSV files. Its charts cover family and annual CUI counts,
+the most frequent nearby-year family pairs and their year-gap distribution,
+descriptive metric correlations, and the WEB_BL_BS_SL/WEB_UU metric
+comparisons. The Romanian methodology document describes each calculation,
+table selection, and source-file caption:
+[docs/metodologia-graficelor.md](docs/metodologia-graficelor.md).
+
 ## Script organization
 
 - `scripts\database` contains PostgreSQL loading, schema export, and connection
   verification utilities.
 - `scripts\plots` contains graph generators and their shared query/plot helpers.
-- `scripts\analysis` contains cross-family CUI overlap and comparison reports.
+- `scripts\analysis` contains cross-family CUI overlap, comparison reports, and
+  reproducible analysis-table builders.
 
 Run these scripts as Python modules from the repository root, as shown above.
 

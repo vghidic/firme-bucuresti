@@ -351,3 +351,164 @@ La subsolul fiecărui grafic sunt afișate numele fișierelor-sursă care au
 contribuit. Pentru familiile guvernamentale, aceste nume provin din
 `dataset_imports`; fișierele CSV nu sunt citite de scripturi în timpul
 generării graficelor.
+
+## 13. Tabele combinate și comparații între ani apropiați
+
+- Script generator: `scripts/analysis/build_combined_tables.py`
+- Comandă implicită:
+
+```powershell
+uv run python -m scripts.analysis.build_combined_tables
+```
+
+Scriptul citește toate tabelele `web%` active înregistrate în `dataset_tables`
+și generează sau reface tabelele proprii în schema PostgreSQL `analysis`.
+Tabelele sunt construite într-o singură tranzacție; o eroare nu lasă o
+actualizare parțială. Se regenerează numai tabelele de analiză deținute de
+script, nu tabelele-sursă.
+
+Tabelele generate:
+
+- `analysis.family_timeline` — câte un rând pentru fiecare CUI, familie
+  logică și an raportat; păstrează familia, tabelul-sursă, fișierele-sursă,
+  valorile numerice normalizate și câmpurile JSON `raw_values` și
+  `source_columns`. Pentru a intercala cronologic familiile se consultă cu
+  `ORDER BY cui, year, family`; anii nu sunt rescriși și nu se inventează
+  valori pentru anii lipsă.
+- `analysis.cui_family_presence` — câte un rând per CUI/familie, cu primul și
+  ultimul an, numărul și lista anilor de raportare, tabelele și fișierele
+  sursă.
+- `analysis.family_near_year_pairs` — toate combinațiile de două observații
+  ale aceluiași CUI din familii diferite, dacă distanța absolută dintre ani
+  este cel mult doi ani. Sunt păstrate ambele familii, ambii ani, diferența
+  semnată și absolută, valorile și proveniența. Nu se selectează un singur
+  rând per CUI; un CUI poate contribui la mai multe perechi.
+- `analysis.family_pair_summary` — numărul de perechi și de CUI-uri distincte
+  pentru fiecare pereche de familii și fiecare distanță în ani.
+- `analysis.family_metric_correlations` — pentru indicatorii mapați
+  `revenue` și `profit_minus_loss`, numărul de perechi și CUI-uri, corelația
+  Pearson ponderată pe toate perechile și corelația Pearson după media
+  perechilor per CUI.
+- `analysis.build_metadata` — momentul generării, pragul folosit, tabelele
+  sursă și numărul de rânduri generate.
+
+De exemplu, pentru a vedea raportările unui CUI în ordine cronologică:
+
+```sql
+SELECT cui, year, family, source_table, revenue, profit_minus_loss
+FROM analysis.family_timeline
+WHERE cui = '12345678'
+ORDER BY year, family;
+```
+
+Aceasta intercalează raportările tuturor familiilor, păstrând familia și anul
+fiecărei observații. Perechile candidate se pot consulta separat:
+
+```sql
+SELECT cui, family_a, year_a, family_b, year_b, year_gap,
+       revenue_a, revenue_b, profit_minus_loss_a, profit_minus_loss_b
+FROM analysis.family_near_year_pairs
+WHERE family_a = 'web_bl_bs_sl' AND family_b = 'web_uu'
+ORDER BY cui, year_a, year_b;
+```
+
+Pragul se poate modifica, de exemplu la un an, cu
+`--max-year-gap 1`. Pragul zero include numai raportări din același an.
+Perechile sunt generate pentru toate familiile, nu numai pentru o pereche
+prestabilită. Un an de diferență nu înseamnă aceeași perioadă financiară, iar
+indicatorii cu definiții diferite nu sunt comparați numeric. Corelațiile
+generate sunt descriptive: prima poate acorda mai multă greutate CUI-urilor
+cu mai multe perechi, iar a doua folosește o medie per CUI. Nu sunt calculate
+valori p și nu se poate deduce cauzalitate din aceste asocieri.
+
+Generatorul verifică să existe cel mult un rând per familie/CUI/an înainte de
+construirea perechilor; dacă găsește duplicate, se oprește în loc să multiplice
+valorile sau să le agregheze implicit. În snapshotul analizat anterior nu
+existau chei CUI/an identice între familiile comparate, însă raportul de
+suprapuneri pentru observații aflate la unu sau doi ani distanță a identificat
+candidate; tabelele generate păstrează explicit distanța pentru interpretare.
+
+## 14. Grafice pentru analiza combinată
+
+- Script: `scripts/plots/plot_combined_tables.py`
+- Tabele-sursă: `analysis.cui_family_presence`,
+  `analysis.family_timeline`, `analysis.family_near_year_pairs`,
+  `analysis.family_pair_summary` și `analysis.family_metric_correlations`.
+- Pragul maxim dintre ani este citit din `analysis.build_metadata`; valoarea
+  implicită este doi ani.
+- Comandă:
+
+```powershell
+uv run python -m scripts.plots.plot_combined_tables
+```
+
+Graficele sunt salvate în `plots/combined/`. Analiza folosește observațiile
+combinate ale familiilor financiare `web%`, nu tabelul de profil `firme`.
+Această sursă păstrează familia și anul fiecărei raportări, iar tabelele
+combinate oferă cheile CUI/an, indicatorii mapați și proveniența necesare
+pentru comparații. Niciun fișier CSV nu este recitit la generarea graficelor.
+
+### CUI-uri distincte per familie — `family_cui_coverage.png`
+
+Pentru fiecare familie se numără rândurile din `analysis.cui_family_presence`;
+tabelul are un singur rând per CUI/familie, deci numărul reprezintă CUI-uri
+distincte, nu raportări anuale. Scala logaritmică permite compararea
+familiilor cu volume foarte diferite.
+
+### Acoperire anuală — `family_annual_coverage.png`
+
+Din `analysis.family_timeline` se numără CUI-urile distincte pentru fiecare
+familie și an. Matricea arată separat anii cu zero raportări, iar culoarea
+folosește o scară logaritmică pentru a face vizibile atât familiile mici, cât
+și cele cu volum mare. Graficul nu interpolează anii lipsă.
+
+### Perechi apropiate între familii — `family_near_year_pair_counts.png`
+
+Rândurile din `analysis.family_near_year_pairs` sunt numărate pentru fiecare
+pereche de familii. Graficul arată cele 20 de perechi cu cele mai multe
+combinații de observații CUI/an; textul de lângă fiecare bară indică atât
+numărul perechilor, cât și CUI-urile distincte. Un CUI poate contribui cu mai
+multe perechi, iar axa numărului de perechi este logaritmică. Pragul din titlu
+este cel salvat la ultima construire a tabelelor.
+
+`family_near_year_pair_gap_distribution.png` folosește
+`analysis.family_pair_summary` pentru aceleași 20 de perechi. Segmentele arată
+procentul perechilor la distanță de zero, unu sau mai mulți ani, raportat la
+totalul perechilor acelei perechi de familii; etichetele păstrează numărul
+total de perechi și CUI-uri. Astfel, graficul compară distribuția distanțelor,
+nu volumele absolute.
+
+### Corelații descriptive — `family_metric_correlations.png`
+
+Din `analysis.family_metric_correlations` se reprezintă două valori Pearson
+pentru fiecare pereche de familii și indicator (`revenue` sau
+`profit_minus_loss`): corelația calculată pe toate perechile și cea calculată
+după media valorilor per CUI. Eticheta `n` este numărul CUI-urilor distincte
+comparabile. Rândurile pentru care coeficientul nu poate fi calculat sunt
+omise. Corelațiile sunt descriptive; perechile repetate nu sunt observații
+independente și nu indică o relație cauzală.
+
+### Valori WEB_BL_BS_SL și WEB_UU — `web_bl_bs_sl_web_uu_near_year_values.png`
+
+Graficul folosește doar perechile WEB_BL_BS_SL/WEB_UU din
+`analysis.family_near_year_pairs`. Panoul din stânga compară cifra de afaceri
+netă, iar cel din dreapta rezultatul `profit net - pierdere netă`; fiecare
+punct este o pereche de valori numerice disponibile pe ambele părți. Culoarea
+arată diferența dintre ani, iar linia punctată marchează valorile egale.
+Numărul perechilor și CUI-urilor comparabile este afișat deasupra fiecărui
+panou. Axele simetrice logaritmice păstrează vizibile valorile negative și
+valorile apropiate de zero.
+
+Toate graficele afișează în subsol numele fișierelor-sursă, împreună cu
+familia, anul și tabelul de proveniență înregistrate în tabelele combinate.
+
+La rularea curentă, cronologia conține **1.512.070 observații**, iar
+`family_near_year_pairs` conține **195.218 perechi**: 74.471 cu un an și
+120.747 cu doi ani diferență; nu există perechi cu diferență zero. Pentru
+WEB_BL_BS_SL și WEB_UU sunt 194.347 de perechi candidate și 68.980 de CUI-uri
+distincte. Dintre acestea, cifra de afaceri are 145.338 perechi numerice
+comparabile (54.076 CUI-uri), cu Pearson 0,492 ponderat pe perechi și 0,535
+după media per CUI. Profit-minus-pierdere are 191.662 perechi (68.348 CUI-uri),
+cu Pearson 0,131 și, respectiv, 0,099. Aceste valori provin din ani diferiți
+și sunt descriptive, nu demonstrează relație cauzală sau echivalență între
+raportări.
