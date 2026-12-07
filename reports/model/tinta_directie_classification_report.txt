@@ -1,0 +1,9 @@
+              precision    recall  f1-score   support
+
+    crestere       0.51      0.59      0.55      2724
+     scadere       0.47      0.51      0.49      1890
+    stagnare       0.50      0.36      0.42      1949
+
+    accuracy                           0.50      6563
+   macro avg       0.49      0.48      0.48      6563
+weighted avg       0.50      0.50      0.49      6563

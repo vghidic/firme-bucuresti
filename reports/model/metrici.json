@@ -1,0 +1,67 @@
+[
+  {
+    "tinta": "tinta_profit",
+    "an_test": 2025,
+    "n_train": 271988,
+    "n_test": 7384,
+    "ani_train": "2010-2024",
+    "model": {
+      "accuracy": 0.8297670639219935,
+      "balanced_accuracy": 0.7838783951306756,
+      "f1_macro": 0.7930279839719515,
+      "roc_auc": 0.8758892460351932
+    },
+    "baza_persistenta": {
+      "accuracy": 0.8225893824485374,
+      "balanced_accuracy": 0.7823803456459177,
+      "f1_macro": 0.7875712313122532
+    },
+    "baza_clasa_majoritara": {
+      "accuracy": 0.30715059588299026
+    },
+    "top_caracteristici": {
+      "marja_neta": 0.0415,
+      "profit_brut_slog": 0.004,
+      "profit_net_slog": 0.0036,
+      "datorii_slog": 0.0034,
+      "rezultat_net_slog": 0.0016,
+      "venituri_slog": 0.0014,
+      "crestere_venituri_t1": 0.0013,
+      "salariati_slog": 0.001,
+      "capitaluri_slog": 0.0009,
+      "cheltuieli_avans_slog": 0.0008
+    }
+  },
+  {
+    "tinta": "tinta_directie",
+    "an_test": 2025,
+    "n_train": 198882,
+    "n_test": 6563,
+    "ani_train": "2010-2024",
+    "model": {
+      "accuracy": 0.49657168977601707,
+      "balanced_accuracy": 0.48465115987600127,
+      "f1_macro": 0.48449982949364356
+    },
+    "baza_persistenta": {
+      "accuracy": 0.45390827365534053,
+      "balanced_accuracy": 0.4273521263324009,
+      "f1_macro": 0.4254863849194071
+    },
+    "baza_clasa_majoritara": {
+      "accuracy": 0.4150540911168673
+    },
+    "top_caracteristici": {
+      "caen_diviziune": 0.0268,
+      "salariati_slog": 0.0223,
+      "crestere_ca_t1": 0.0217,
+      "marja_neta": 0.0199,
+      "cifra_afaceri_slog": 0.0131,
+      "crestere_venituri_t1": 0.0102,
+      "vechime": 0.006,
+      "capital_subscris_slog": 0.006,
+      "active_imobilizate_slog": 0.0059,
+      "venituri_avans_slog": 0.0047
+    }
+  }
+]

@@ -14,3 +14,6 @@ postgres.dump
 
 # Virtual environments
 .venv
+
+# Date mari (>100 MB, limita GitHub)
+firme/firme.csv
