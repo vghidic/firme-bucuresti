@@ -26,6 +26,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 import unicodedata
 from pathlib import Path
 
@@ -311,6 +312,12 @@ def detect_anomalies(bal: pd.DataFrame, prof: pd.DataFrame, year: int, out_dir: 
 
 
 def main() -> None:
+    # Pe Windows, consola/redirecționarea folosește cp1252, care nu are ș/ț/ă:
+    # fără asta, primul print cu diacritice (sau --help) dă UnicodeEncodeError.
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--bilanturi-dir", type=Path,
                         default=ROOT / "data.gov.ro_filtered_cui" / "data.gov.ro")
