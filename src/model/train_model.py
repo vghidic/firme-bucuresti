@@ -88,10 +88,31 @@ def year_from_path(path: Path) -> int:
     return int(re.search(r"(20\d{2})", path.parent.name).group(1))
 
 
+PROFILE_COLUMNS = ["cui", "forma_juridica", "sector", "an_infiintare"]
+
+# Unde poate fi fiecare sursă: structura echipei (dataset/, ca în
+# DATABASE_SETUP.md) și structura din rădăcina repo-ului. Prima găsită câștigă.
+FIRME_CANDIDATES = [
+    ROOT / "dataset" / "firme.zip",
+    ROOT / "dataset" / "firme.csv",
+    ROOT / "firme.zip",
+    ROOT / "firme" / "firme.csv",
+]
+BILANTURI_CANDIDATES = [
+    ROOT / "data.gov.ro_filtered_cui" / "data.gov.ro",
+    ROOT / "dataset" / "data.gov.ro",
+]
+
+
+def first_existing(candidates: list[Path]) -> Path | None:
+    return next((path for path in candidates if path.exists()), None)
+
+
 def load_balances(data_dir: Path) -> pd.DataFrame:
     frames = []
     for path in sorted(data_dir.rglob("*.csv")):
-        if "bl_bs_sl" not in path.name.lower():
+        # Ca load_postgres.py: doar fișierele deja filtrate pe CUI-urile din București.
+        if "bl_bs_sl" not in path.name.lower() or not path.parent.name.endswith("_filtered_cui"):
             continue
         df = pd.read_csv(path, dtype=str, encoding="utf-8-sig")
         renamed = {col: COLUMN_MAP.get(normalize_header(col)) for col in df.columns}
@@ -100,6 +121,8 @@ def load_balances(data_dir: Path) -> pd.DataFrame:
         frames.append(df)
         print(f"  {path.name}: {len(df):>6} rânduri (an {df['an'].iat[0]})")
 
+    if not frames:
+        raise SystemExit(f"Nu am găsit fișiere WEB_BL_BS_SL în {data_dir}/*_filtered_cui/")
     data = pd.concat(frames, ignore_index=True)
     data["cui"] = data["cui"].str.strip().str.removeprefix("RO")
     for col in INDICATORS:
@@ -108,19 +131,34 @@ def load_balances(data_dir: Path) -> pd.DataFrame:
     return data.drop_duplicates(["cui", "an"], keep="last").reset_index(drop=True)
 
 
-def load_profiles(path: Path) -> pd.DataFrame:
+def load_profiles(path: Path | None) -> pd.DataFrame:
+    """Profilul ANAF din firme.csv sau firme.zip (care conține firme.csv).
+
+    Fără fișier, modelul rulează doar pe bilanțuri: CAEN rămâne (vine din
+    bilanț), dar sectorul, forma juridică și vechimea devin „necunoscut”.
+    """
+    if path is None:
+        print("ATENȚIE: nu am găsit firme.csv/firme.zip "
+              f"(am căutat: {', '.join(str(p.relative_to(ROOT)) for p in FIRME_CANDIDATES)}).\n"
+              "         Continui fără profilul ANAF (sector, formă juridică, vechime).")
+        return pd.DataFrame({col: pd.Series(dtype="float" if col == "an_infiintare" else "str")
+                             for col in PROFILE_COLUMNS})
+
+    print(f"Încarc profilul firmelor din {path}")
     prof = pd.read_csv(
         path,
         dtype=str,
+        encoding="utf-8-sig",
         usecols=["cui", "forma_juridica", "data_inregistrare_anaf", "localitate"],
     )
+    prof["cui"] = prof["cui"].str.strip().str.removeprefix("RO")
     sector = prof["localitate"].str.extract(r"Sector (\d)", expand=False)
     prof["sector"] = sector.fillna("altul")
     prof["an_infiintare"] = pd.to_datetime(
         prof["data_inregistrare_anaf"], errors="coerce"
     ).dt.year
     prof["forma_juridica"] = prof["forma_juridica"].fillna("NECUNOSCUT")
-    return prof[["cui", "forma_juridica", "sector", "an_infiintare"]]
+    return prof[PROFILE_COLUMNS]
 
 
 def net_profit(df: pd.DataFrame) -> pd.Series:
@@ -202,14 +240,14 @@ CATEGORICAL = ["caen_diviziune", "sector", "forma_juridica"]
 
 def make_xy(df: pd.DataFrame, feature_cols: list[str]) -> pd.DataFrame:
     X = df[feature_cols].copy()
-    for col in CATEGORICAL:
+    for col in (c for c in CATEGORICAL if c in X):
         X[col] = X[col].astype("category")
     return X
 
 
 def align_categories(train: pd.DataFrame, other: pd.DataFrame) -> pd.DataFrame:
     other = other.copy()
-    for col in CATEGORICAL:
+    for col in (c for c in CATEGORICAL if c in other):
         other[col] = pd.Categorical(other[col], categories=train[col].cat.categories)
     return other
 
@@ -319,9 +357,12 @@ def main() -> None:
             stream.reconfigure(encoding="utf-8", errors="replace")
 
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--bilanturi-dir", type=Path,
-                        default=ROOT / "data.gov.ro_filtered_cui" / "data.gov.ro")
-    parser.add_argument("--firme", type=Path, default=ROOT / "firme" / "firme.csv")
+    parser.add_argument("--bilanturi-dir", type=Path, default=None,
+                        help="Folderul cu subfolderele *_filtered_cui (implicit: primul găsit din "
+                             + ", ".join(str(p.relative_to(ROOT)) for p in BILANTURI_CANDIDATES) + ")")
+    parser.add_argument("--firme", type=Path, default=None,
+                        help="firme.csv sau firme.zip (implicit: primul găsit din "
+                             + ", ".join(str(p.relative_to(ROOT)) for p in FIRME_CANDIDATES) + ")")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "reports" / "model")
     parser.add_argument("--test-year", type=int, default=None,
                         help="Anul de test (implicit: ultimul an disponibil)")
@@ -330,7 +371,19 @@ def main() -> None:
     args = parser.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
-    print("Încarc bilanțurile...")
+    # O cale dată explicit trebuie să existe; altfel căutăm în locurile obișnuite.
+    for name in ("bilanturi_dir", "firme"):
+        given = getattr(args, name)
+        if given is not None and not given.exists():
+            parser.error(f"--{name.replace('_', '-')}: {given} nu există")
+    if args.bilanturi_dir is None:
+        args.bilanturi_dir = first_existing(BILANTURI_CANDIDATES)
+        if args.bilanturi_dir is None:
+            parser.error("nu am găsit bilanțurile; folosește --bilanturi-dir")
+    if args.firme is None:
+        args.firme = first_existing(FIRME_CANDIDATES)
+
+    print(f"Încarc bilanțurile din {args.bilanturi_dir}...")
     bal = load_balances(args.bilanturi_dir)
     print(f"Total: {len(bal)} rânduri CUI-an, {bal['cui'].nunique()} firme")
     prof = load_profiles(args.firme)
@@ -341,6 +394,12 @@ def main() -> None:
 
     meta = {"cui", "an", "tinta_profit", "tinta_directie", "baza_profit", "baza_directie"}
     feature_cols = [c for c in pairs.columns if c not in meta]
+    # O coloană fără valori (ex. `vechime` când lipsește profilul) face
+    # HistGradientBoosting să cadă la binning; una constantă nu aduce nimic.
+    useless = [c for c in feature_cols if pairs[c].nunique(dropna=True) <= 1]
+    if useless:
+        print(f"Elimin caracteristicile goale/constante: {', '.join(useless)}")
+        feature_cols = [c for c in feature_cols if c not in useless]
 
     results = [
         train_task(pairs, "tinta_profit", "baza_profit", test_year, args.train_from, feature_cols, args.out_dir),
