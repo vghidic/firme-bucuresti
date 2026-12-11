@@ -1,0 +1,55 @@
+combinatie_familii,numar_cui,numar_familii
+web_uu,160088,1
+web_bl_bs_sl + web_uu,70780,2
+web_bl_bs_sl,37386,1
+web_ong,10836,1
+web_ifn + web_ip_ieme,67,2
+web_brok + webbrok,59,2
+web_ong + web_uu,27,2
+web_bl_bs_sl + web_ong,24,2
+web_brok,20,1
+webasig,19,1
+web_ifn,17,1
+web_pensii,16,1
+web_brok + web_uu,14,2
+web_bl_bs_sl + web_ong + web_uu,12,3
+web_bl_bs_sl + web_brok + webbrok,11,3
+web_ip_ieme + web_uu,11,2
+web_brok + webbrok + web_uu,10,3
+web_bl_bs_sl + web_brok,9,2
+webbrok,9,1
+web_inst_de_credit,9,1
+web_bl_bs_sl + web_brok + web_uu,8,3
+web_ifn + web_ip_ieme + web_uu,8,3
+web_bl_bs_sl + web_pensii,7,2
+web_ip_ieme,7,1
+web_bl_bs_sl + web_ir,6,2
+web_uu + web_vs,6,2
+web_ifn + web_uu,5,2
+web_bl_bs_sl + web_brok + webbrok + web_uu,3,4
+web_bl_bs_sl + web_ip_ieme + web_uu,3,3
+web_bl_bs_sl + web_pensii + web_uu,3,3
+web_bl_bs_sl + web_uu + web_vm,3,3
+web_uu + web_vm,3,2
+web_vm + web_vs,3,2
+web_vs,3,1
+web_bl_bs_sl + webbrok,2,2
+web_bl_bs_sl + web_ifn,2,2
+web_bl_bs_sl + web_ifn + web_ip_ieme,2,3
+web_bl_bs_sl + web_ir + web_uu,2,3
+web_bl_bs_sl + web_uu + web_vs,2,3
+web_bl_bs_sl + web_vm,2,2
+web_brok + web_pensii,2,2
+webbrok + web_uu,2,2
+web_ifn + web_ip_ieme + web_ong,2,3
+web_pensii + web_uu,2,2
+web_vm,2,1
+webasig + webbrok + web_uu,1,3
+web_bl_bs_sl + webbrok + web_uu,1,3
+web_bl_bs_sl + web_ifn + web_uu,1,3
+web_bl_bs_sl + web_ip_ieme,1,2
+web_bl_bs_sl + web_vm + web_vs,1,3
+web_bl_bs_sl + web_vs,1,2
+web_ir,1,1
+web_ir + web_uu,1,2
+web_uu + web_vm + web_vs,1,3

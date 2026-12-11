@@ -103,20 +103,20 @@ hierarchy below `dataset/data.gov.ro`.
 5. Inspect the planned tables and schemas without writing data:
 
    ```powershell
-   python scripts\load_postgres.py --plan
+   python -m scripts.database.load_postgres --plan
    ```
 
 6. Load the database:
 
    ```powershell
-   python scripts\load_postgres.py
+   python -m scripts.database.load_postgres
    ```
 
 The loader also loads `dataset/firme.zip` into the `firme` table. To load only
 the government datasets:
 
 ```powershell
-python scripts\load_postgres.py --skip-firme
+python -m scripts.database.load_postgres --skip-firme
 ```
 
 ## How the loader works
@@ -151,7 +151,7 @@ the authoritative fastest way to reproduce the current database contents.
 Export the current public table definitions:
 
 ```powershell
-python scripts\export_postgres_schema.py
+python -m scripts.database.export_postgres_schema
 ```
 
 This writes `postgres_schema.sql`. The file contains table definitions,
@@ -160,7 +160,7 @@ primary keys, and estimated row counts, but no table data.
 The read-only load plan can be reviewed before loading source files:
 
 ```powershell
-python scripts\load_postgres.py --plan
+python -m scripts.database.load_postgres --plan
 ```
 
 ## Testing the connection
@@ -168,11 +168,120 @@ python scripts\load_postgres.py --plan
 After loading or restoring:
 
 ```powershell
-python scripts\test_postgres.py
+python -m scripts.database.test_postgres
 ```
 
 This inserts the deterministic test CUI `99999999` into `firme` if it is not
 already present and verifies that it can be read back.
+
+## Generating plots
+
+Install the project dependencies and generate the plots from the local
+PostgreSQL database:
+
+```powershell
+uv sync
+uv run python -m scripts.plots.plot_data
+```
+
+The WEB_BL_BS plots and CUI/year CSV are written to `plots\web_bl_bs` by
+default. To use another output directory or also generate a financial-history
+plot for one CUI:
+
+```powershell
+uv run python -m scripts.plots.plot_data --output-dir output\charts --cui 12345678
+```
+
+The script uses the same `POSTGRES_*` environment variables as the other
+database scripts. It writes five overview charts, a CUI/year coverage CSV,
+and—when `--cui` is supplied—an additional chart for that company. Each chart
+includes the imported source filenames in its footer. Missing financial values
+are not replaced with zero.
+
+For the source-table selection and chart calculation methodology, see
+[the Romanian plot methodology](docs/metodologia-graficelor.md).
+
+### Additional profile, reporting-family, and overlap analyses
+
+Run the profile charts, additional financial-family charts, and CUI-overlap
+analysis with:
+
+```powershell
+uv run python -m scripts.plots.plot_firme_profile
+uv run python -m scripts.plots.plot_additional_families
+uv run python -m scripts.analysis.analyze_cui_overlaps
+uv run python -m scripts.analysis.build_combined_tables
+```
+
+By default, the scripts write to `plots\profile`, `plots\additional`, and
+`plots\overlap`. Each script also accepts `--output-dir` to select another
+destination. The profile charts query the PostgreSQL `firme` table; the
+financial-family charts query registered `web_uu`, `web_ong`, and specialist
+tables. The overlap analysis considers registered `web%` reporting tables,
+groups schema variants by logical family, and writes aggregate CSV reports
+plus multi-family CUI details.
+
+Financial source filenames are read from `dataset_imports`; the profile chart
+caption identifies `firme.csv` from `dataset\firme.zip` because the loader does
+not register that archive in `dataset_imports`. Table discovery checks that a
+registered table exists in the public schema before querying it. Stale
+metadata mappings are skipped and reported as warnings. No input CSV is read
+while generating these charts.
+
+The scripts use the existing PostgreSQL connection variables described above.
+All chart labels and source footers are Romanian. The overlap script compares
+financial values only for the compatible `web_bl_bs_sl` and `web_uu` families
+and only when an exact CUI/year match exists.
+
+The combined-table generator creates or refreshes its owned tables in the
+PostgreSQL `analysis` schema. It builds a chronological CUI/family/year table,
+a CUI/family coverage table, all cross-family observation pairs within a
+two-year gap, and pair/correlation summaries. It preserves source tables,
+filenames, raw metric text, and each observation's year; it does not reduce a
+CUI to a single selected pair. Re-run the command whenever source data changes.
+The year-gap threshold can be changed with `--max-year-gap`, for example:
+
+```powershell
+uv run python -m scripts.analysis.build_combined_tables --max-year-gap 1
+```
+
+The correlation summary is descriptive. It compares only the mapped revenue
+and profit-minus-loss metrics when both sides have values, and reports both
+pair-weighted and CUI-mean Pearson correlations to expose repeated-pair
+weighting. It does not report statistical significance or establish causality.
+
+### Plotting the combined analysis
+
+After building the combined tables, generate their six charts with:
+
+```powershell
+uv run python -m scripts.plots.plot_combined_tables
+```
+
+The charts are written to `plots\combined` by default. To choose another
+directory, pass `--output-dir`, for example:
+
+```powershell
+uv run python -m scripts.plots.plot_combined_tables --output-dir output\combined
+```
+
+The script reads only the persisted `analysis` tables; it does not rebuild
+them or read source CSV files. Its charts cover family and annual CUI counts,
+the most frequent nearby-year family pairs and their year-gap distribution,
+descriptive metric correlations, and the WEB_BL_BS_SL/WEB_UU metric
+comparisons. The Romanian methodology document describes each calculation,
+table selection, and source-file caption:
+[docs/metodologia-graficelor.md](docs/metodologia-graficelor.md).
+
+## Script organization
+
+- `scripts\database` contains PostgreSQL loading, schema export, and connection
+  verification utilities.
+- `scripts\plots` contains graph generators and their shared query/plot helpers.
+- `scripts\analysis` contains cross-family CUI overlap, comparison reports, and
+  reproducible analysis-table builders.
+
+Run these scripts as Python modules from the repository root, as shown above.
 
 ## Creating a new dump
 
