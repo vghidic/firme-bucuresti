@@ -1,20 +1,27 @@
 """Model de predicție a evoluției financiare + detectare de anomalii.
 
 Rulare (din rădăcina proiectului):
-    python src/model/train_model.py
+    python src/model/train_model.py              # ambele familii (implicit)
+    python src/model/train_model.py --familii bl # doar firmele mijlocii/mari
 
 Ce face:
-1. Încarcă bilanțurile `WEB_BL_BS_SL` din data.gov.ro_filtered_cui/ (2009-2025)
-   și unifică numele coloanelor, care diferă între ani.
+1. Încarcă bilanțurile din data.gov.ro_filtered_cui/ (2009-2025), din două
+   familii cu aceleași coloane, și unifică numele coloanelor între ani:
+     - `bl` = WEB_BL_BS_SL: până în 2014 toate firmele, din 2015 doar cele
+       mijlocii și mari (~7-10 mii/an);
+     - `uu` = WEB_UU: din 2015 firmele mici și micro (~67-139 mii/an).
+   Scăderea de la ~71 mii (2014) la ~10 mii (2015) în WEB_BL_BS_SL nu e o
+   pierdere de date: firmele mici au trecut în WEB_UU.
 2. Construiește perechi (firmă, an t): caracteristici din bilanțul t-1 (+ variația
-   t-2 -> t-1) și din profilul ANAF (CAEN, sector, formă juridică, vechime);
-   ținta vine din bilanțul anului t.
+   t-2 -> t-1), familia din t-1 și profilul ANAF (CAEN, sector, formă juridică,
+   vechime); ținta vine din bilanțul anului t, indiferent de familie.
 3. Antrenează două clasificatoare (HistGradientBoosting) cu împărțire temporală:
      - `profit`   : firma are profit net în anul t (da/nu)
      - `directie` : cifra de afaceri în t față de t-1: scădere / stagnare / creștere
-   și le compară cu baze simple (persistența: „ca anul trecut”).
-4. Rulează IsolationForest pe ultimul an + verificări contabile și salvează
-   firmele cu cele mai atipice bilanțuri.
+   și le compară cu baze simple (persistența: „ca anul trecut”), în total și
+   separat pe familie.
+4. Rulează IsolationForest pe ultimul an, separat pe familie, + verificări
+   contabile și salvează cele mai atipice bilanțuri din fiecare familie.
 
 Câmpurile ANAF care descriu starea *de azi* (platitor_tva, inactiv_fiscal,
 stare_inregistrare_anaf) NU sunt folosite: ar scurge informație din viitor.
@@ -60,6 +67,7 @@ COLUMN_MAP = {
     "provizioane": "provizioane",
     "capitaluri total": "capitaluri",
     "capital subscris varsat": "capital_subscris",
+    "capital": "capital_subscris",  # WEB_UU 2011-2015
     "cifra de afaceri neta": "cifra_afaceri",
     "venituri totale": "venituri",
     "cheltuieli totale": "cheltuieli",
@@ -108,27 +116,59 @@ def first_existing(candidates: list[Path]) -> Path | None:
     return next((path for path in candidates if path.exists()), None)
 
 
-def load_balances(data_dir: Path) -> pd.DataFrame:
+# Familiile de raportare cu aceleași coloane. Din 2015, firmele mici și micro
+# raportează în WEB_UU, iar cele mijlocii și mari în WEB_BL_BS_SL; în același an
+# un CUI apare într-o singură familie. Ordinea dă prioritatea la duplicate.
+FAMILIES = {"bl": "bl_bs_sl", "uu": "web_uu"}
+
+
+def canonical_columns(headers: list[str], source: str) -> list[str | None]:
+    names = [COLUMN_MAP.get(normalize_header(h)) for h in headers]
+    # WEB_UU 2014-2015: coloana „Pierdere bruta” e etichetată „Pierdere neta”,
+    # deci apare de două ori; prima apariție (după „Profit brut”) e pierderea brută.
+    if names.count("pierdere_neta") == 2 and "pierdere_bruta" not in names:
+        names[names.index("pierdere_neta")] = "pierdere_bruta"
+    known = [n for n in names if n]
+    if len(known) != len(set(known)):
+        raise ValueError(f"{source}: coloane duplicate după normalizare: {headers}")
+    return names
+
+
+def load_balances(data_dir: Path, families: list[str]) -> pd.DataFrame:
     frames = []
     for path in sorted(data_dir.rglob("*.csv")):
         # Ca load_postgres.py: doar fișierele deja filtrate pe CUI-urile din București.
-        if "bl_bs_sl" not in path.name.lower() or not path.parent.name.endswith("_filtered_cui"):
+        if not path.parent.name.endswith("_filtered_cui"):
+            continue
+        family = next((f for f in families if FAMILIES[f] in path.name.lower()), None)
+        if family is None:
             continue
         df = pd.read_csv(path, dtype=str, encoding="utf-8-sig")
-        renamed = {col: COLUMN_MAP.get(normalize_header(col)) for col in df.columns}
-        df = df.rename(columns=renamed)[[c for c in renamed.values() if c]]
+        names = canonical_columns(list(df.columns), path.name)
+        keep = [i for i, n in enumerate(names) if n]
+        df = df.iloc[:, keep]
+        df.columns = [names[i] for i in keep]
         df["an"] = year_from_path(path)
+        df["familie"] = family
         frames.append(df)
-        print(f"  {path.name}: {len(df):>6} rânduri (an {df['an'].iat[0]})")
+        print(f"  {family.upper()} {df['an'].iat[0]}  {path.name}: {len(df):>6} rânduri")
 
     if not frames:
-        raise SystemExit(f"Nu am găsit fișiere WEB_BL_BS_SL în {data_dir}/*_filtered_cui/")
+        raise SystemExit(f"Nu am găsit fișiere {', '.join(FAMILIES[f] for f in families)} "
+                         f"în {data_dir}/*_filtered_cui/")
+    # Unii ani au două fișiere pentru aceeași familie (ex. WEB_UU_AN2015 și
+    # web_uu_2015); la un CUI-an duplicat păstrăm familia prioritară, apoi
+    # fișierul mai complet.
+    frames.sort(key=lambda d: (families.index(d["familie"].iat[0]), -len(d)))
     data = pd.concat(frames, ignore_index=True)
     data["cui"] = data["cui"].str.strip().str.removeprefix("RO")
     for col in INDICATORS:
         data[col] = pd.to_numeric(data[col], errors="coerce")
     data["caen"] = data["caen"].str.strip().str.zfill(4)
-    return data.drop_duplicates(["cui", "an"], keep="last").reset_index(drop=True)
+    before = len(data)
+    data = data.drop_duplicates(["cui", "an"], keep="first")
+    print(f"  (eliminate {before - len(data)} rânduri CUI-an duplicate)")
+    return data.sort_values(["cui", "an"]).reset_index(drop=True)
 
 
 def load_profiles(path: Path | None) -> pd.DataFrame:
@@ -213,6 +253,9 @@ def build_pairs(bal: pd.DataFrame, prof: pd.DataFrame) -> pd.DataFrame:
     feats["delta_rezultat_slog"] = slog(df["rezultat_net_p1"] - df["rezultat_net_p2"])
     feats["delta_salariati"] = df["salariati_p1"] - df["salariati_p2"]
     feats["are_t2"] = df["an_p2"].notna().astype(int)
+    # Familia din t-1 (BL = firmă mijlocie/mare, UU = mică/micro). Familia din t
+    # nu e folosită: nu e cunoscută în momentul predicției.
+    feats["familie"] = df["familie_p1"]
     feats["vechime"] = (df["an"] - df["an_infiintare"]).clip(lower=0)
     feats["caen_diviziune"] = df["caen_p1"].str[:2].fillna("NA")
     feats["sector"] = df["sector"].fillna("necunoscut")
@@ -235,7 +278,7 @@ def build_pairs(bal: pd.DataFrame, prof: pd.DataFrame) -> pd.DataFrame:
     return pd.concat([meta, feats], axis=1)
 
 
-CATEGORICAL = ["caen_diviziune", "sector", "forma_juridica"]
+CATEGORICAL = ["caen_diviziune", "sector", "forma_juridica", "familie"]
 
 
 def make_xy(df: pd.DataFrame, feature_cols: list[str]) -> pd.DataFrame:
@@ -294,7 +337,24 @@ def train_task(pairs: pd.DataFrame, target: str, baseline: str, test_year: int, 
         "baza_clasa_majoritara": {"accuracy": float((y_te == majority).mean())},
     }
     if target == "tinta_profit":
-        res["model"]["roc_auc"] = roc_auc_score(y_te, model.predict_proba(X_te)[:, 1])
+        proba = model.predict_proba(X_te)[:, 1]
+        res["model"]["roc_auc"] = roc_auc_score(y_te, proba)
+
+    # Aceleași metrici separat pe familie: firmele mari și cele mici se comportă
+    # diferit, iar un total poate ascunde că modelul merge bine doar pe una.
+    res["pe_familie"] = {}
+    for fam in sorted(test["familie"].dropna().unique()):
+        mask = (test["familie"] == fam).to_numpy()
+        part = {
+            "n_test": int(mask.sum()),
+            "model_balanced_accuracy": balanced_accuracy_score(y_te[mask], pred[mask]),
+            "model_f1_macro": f1_score(y_te[mask], pred[mask], average="macro"),
+            "persistenta_balanced_accuracy": balanced_accuracy_score(y_te[mask], base[mask]),
+            "persistenta_f1_macro": f1_score(y_te[mask], base[mask], average="macro"),
+        }
+        if target == "tinta_profit" and y_te[mask].nunique() == 2:
+            part["model_roc_auc"] = roc_auc_score(y_te[mask], proba[mask])
+        res["pe_familie"][fam] = part
 
     sample = X_te.sample(min(len(X_te), 3000), random_state=0)
     imp = permutation_importance(model, sample, y_te.loc[sample.index], n_repeats=3,
@@ -311,7 +371,21 @@ def train_task(pairs: pd.DataFrame, target: str, baseline: str, test_year: int, 
 
 def detect_anomalies(bal: pd.DataFrame, prof: pd.DataFrame, year: int, out_dir: Path,
                      top: int = 100) -> pd.DataFrame:
-    df = bal[bal["an"] == year].copy()
+    """Top `top` bilanțuri atipice pentru fiecare familie.
+
+    Pădurea de izolare se antrenează separat pe familie: împreună, firmele mari
+    ar fi „atipice” doar pentru că sunt mari față de masa de microîntreprinderi.
+    """
+    parts = [detect_family_anomalies(group, year, fam, top)
+             for fam, group in bal[bal["an"] == year].groupby("familie")]
+    out = (pd.concat(parts, ignore_index=True)
+           .merge(prof[["cui", "forma_juridica", "sector"]], on="cui", how="left"))
+    out.to_csv(out_dir / f"anomalii_{year}.csv", index=False, encoding="utf-8-sig")
+    return out
+
+
+def detect_family_anomalies(df: pd.DataFrame, year: int, family: str, top: int) -> pd.DataFrame:
+    df = df.copy()
     df["rezultat_net"] = net_profit(df)
     active_total = df["active_imobilizate"].fillna(0) + df["active_circulante"].fillna(0)
 
@@ -337,16 +411,13 @@ def detect_anomalies(bal: pd.DataFrame, prof: pd.DataFrame, year: int, out_dir: 
     iso.fit(X)
     df["scor_anomalie"] = -iso.score_samples(X)  # mai mare = mai atipic
 
-    cols = ["cui", "an", "caen", "scor_anomalie", "nr_reguli_incalcate", *rules,
+    cols = ["cui", "an", "familie", "caen", "scor_anomalie", "nr_reguli_incalcate", *rules,
             "cifra_afaceri", "venituri", "cheltuieli", "rezultat_net", "datorii",
             "capitaluri", "active_circulante", "salariati"]
-    out = (df[cols].merge(prof[["cui", "forma_juridica", "sector"]], on="cui", how="left")
-           .sort_values(["scor_anomalie"], ascending=False))
-    out.head(top).to_csv(out_dir / f"anomalii_{year}.csv", index=False, encoding="utf-8-sig")
-    print(f"\n=== Anomalii {year}: {len(df)} bilanțuri, "
+    print(f"\n=== Anomalii {year} {family.upper()}: {len(df)} bilanțuri, "
           f"{int((df['nr_reguli_incalcate'] > 0).sum())} încalcă cel puțin o regulă ===")
     print(df[rules].sum().to_string())
-    return out
+    return df[cols].sort_values("scor_anomalie", ascending=False).head(top)
 
 
 def main() -> None:
@@ -367,9 +438,16 @@ def main() -> None:
     parser.add_argument("--test-year", type=int, default=None,
                         help="Anul de test (implicit: ultimul an disponibil)")
     parser.add_argument("--train-from", type=int, default=0,
-                        help="Primul an-țintă folosit la antrenare (ex. 2015: doar perioada cu acoperire redusă)")
+                        help="Primul an-țintă folosit la antrenare (ex. 2015: doar după "
+                             "separarea firmelor mici în WEB_UU)")
+    parser.add_argument("--familii", default="bl,uu",
+                        help="Familiile de bilanțuri, separate prin virgulă: bl = WEB_BL_BS_SL "
+                             "(firme mijlocii/mari), uu = WEB_UU (firme mici/micro). Implicit: bl,uu")
     args = parser.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    families = [f.strip().lower() for f in args.familii.split(",") if f.strip()]
+    if not families or any(f not in FAMILIES for f in families):
+        parser.error(f"--familii: valori permise {', '.join(FAMILIES)}; primit {args.familii!r}")
 
     # O cale dată explicit trebuie să existe; altfel căutăm în locurile obișnuite.
     for name in ("bilanturi_dir", "firme"):
@@ -384,8 +462,9 @@ def main() -> None:
         args.firme = first_existing(FIRME_CANDIDATES)
 
     print(f"Încarc bilanțurile din {args.bilanturi_dir}...")
-    bal = load_balances(args.bilanturi_dir)
+    bal = load_balances(args.bilanturi_dir, families)
     print(f"Total: {len(bal)} rânduri CUI-an, {bal['cui'].nunique()} firme")
+    print(bal.groupby(["an", "familie"]).size().unstack(fill_value=0).to_string())
     prof = load_profiles(args.firme)
 
     pairs = build_pairs(bal, prof)
@@ -415,6 +494,9 @@ def main() -> None:
         print(f"{r['tinta']}: model bal.acc={m['balanced_accuracy']:.3f} f1={m['f1_macro']:.3f}"
               f" | persistență bal.acc={b['balanced_accuracy']:.3f} f1={b['f1_macro']:.3f}"
               f" | n_test={r['n_test']}")
+        for fam, p in r["pe_familie"].items():
+            print(f"    {fam.upper()}: model bal.acc={p['model_balanced_accuracy']:.3f}"
+                  f" | persistență {p['persistenta_balanced_accuracy']:.3f} | n_test={p['n_test']}")
     print(f"\nRezultate salvate în {args.out_dir}")
 
 

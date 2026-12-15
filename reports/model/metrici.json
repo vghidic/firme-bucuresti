@@ -2,66 +2,100 @@
   {
     "tinta": "tinta_profit",
     "an_test": 2025,
-    "n_train": 271988,
-    "n_test": 7384,
+    "n_train": 921860,
+    "n_test": 128502,
     "ani_train": "2010-2024",
     "model": {
-      "accuracy": 0.8293607800650055,
-      "balanced_accuracy": 0.7844442789712531,
-      "f1_macro": 0.7930208749067309,
-      "roc_auc": 0.874185346176811
+      "accuracy": 0.7818088434421254,
+      "balanced_accuracy": 0.7762307317910689,
+      "f1_macro": 0.777822796613318,
+      "roc_auc": 0.858185166885937
     },
     "baza_persistenta": {
-      "accuracy": 0.8225893824485374,
-      "balanced_accuracy": 0.7823803456459177,
-      "f1_macro": 0.7875712313122532
+      "accuracy": 0.7706105741544879,
+      "balanced_accuracy": 0.7679600500976805,
+      "f1_macro": 0.7680784835264153
     },
     "baza_clasa_majoritara": {
-      "accuracy": 0.30715059588299026
+      "accuracy": 0.5511665188090458
+    },
+    "pe_familie": {
+      "bl": {
+        "n_test": 8248,
+        "model_balanced_accuracy": 0.7877816231089592,
+        "model_f1_macro": 0.7949983279556773,
+        "persistenta_balanced_accuracy": 0.7837822416799535,
+        "persistenta_f1_macro": 0.7885178558019681,
+        "model_roc_auc": 0.8753104853116052
+      },
+      "uu": {
+        "n_test": 120254,
+        "model_balanced_accuracy": 0.774551182949696,
+        "model_f1_macro": 0.7758308338765014,
+        "persistenta_balanced_accuracy": 0.7656546911155262,
+        "persistenta_f1_macro": 0.7656923448867758,
+        "model_roc_auc": 0.8558944260782709
+      }
     },
     "top_caracteristici": {
-      "marja_neta": 0.0429,
-      "profit_brut_slog": 0.0072,
-      "profit_net_slog": 0.004,
-      "rezultat_net_slog": 0.0019,
-      "capitaluri_slog": 0.0013,
-      "delta_salariati": 0.0013,
-      "caen_diviziune": 0.0011,
-      "salariati_slog": 0.0011,
-      "crestere_venituri_t1": 0.0011,
-      "cheltuieli_avans_slog": 0.001
+      "marja_neta": 0.0495,
+      "delta_rezultat_slog": 0.0051,
+      "caen_diviziune": 0.0037,
+      "vechime": 0.0028,
+      "profit_brut_slog": 0.0019,
+      "active_circulante_slog": 0.0017,
+      "crestere_ca_t1": 0.0015,
+      "crestere_venituri_t1": 0.0013,
+      "grad_indatorare": 0.0011,
+      "capital_subscris_slog": 0.0011
     }
   },
   {
     "tinta": "tinta_directie",
     "an_test": 2025,
-    "n_train": 198882,
-    "n_test": 6563,
+    "n_train": 655142,
+    "n_test": 92328,
     "ani_train": "2010-2024",
     "model": {
-      "accuracy": 0.4920006094773732,
-      "balanced_accuracy": 0.4746876923443241,
-      "f1_macro": 0.47214010004252027
+      "accuracy": 0.5033684256130317,
+      "balanced_accuracy": 0.4408300132044009,
+      "f1_macro": 0.4416129213548436
     },
     "baza_persistenta": {
-      "accuracy": 0.45390827365534053,
-      "balanced_accuracy": 0.4273521263324009,
-      "f1_macro": 0.4254863849194071
+      "accuracy": 0.4478056494237934,
+      "balanced_accuracy": 0.4049866323994944,
+      "f1_macro": 0.40302249056374734
     },
     "baza_clasa_majoritara": {
-      "accuracy": 0.4150540911168673
+      "accuracy": 0.4662940819686336
+    },
+    "pe_familie": {
+      "bl": {
+        "n_test": 7186,
+        "model_balanced_accuracy": 0.4970191259775883,
+        "model_f1_macro": 0.49693291710261805,
+        "persistenta_balanced_accuracy": 0.43582509973143235,
+        "persistenta_f1_macro": 0.4354879114673369
+      },
+      "uu": {
+        "n_test": 85142,
+        "model_balanced_accuracy": 0.4339050516097452,
+        "model_f1_macro": 0.43357072282416514,
+        "persistenta_balanced_accuracy": 0.401571937073025,
+        "persistenta_f1_macro": 0.39938329935948863
+      }
     },
     "top_caracteristici": {
-      "caen_diviziune": 0.0273,
-      "marja_neta": 0.0212,
-      "crestere_venituri_t1": 0.0161,
-      "cifra_afaceri_slog": 0.0153,
-      "salariati_slog": 0.0124,
-      "crestere_ca_t1": 0.0092,
-      "pierdere_neta_slog": 0.0053,
-      "capital_subscris_slog": 0.0044,
-      "delta_salariati": 0.004,
-      "stocuri_slog": 0.0036
+      "cifra_afaceri_slog": 0.0209,
+      "crestere_ca_t1": 0.0171,
+      "caen_diviziune": 0.0162,
+      "marja_neta": 0.0118,
+      "vechime": 0.0101,
+      "crestere_venituri_t1": 0.0087,
+      "delta_salariati": 0.0064,
+      "profit_net_slog": 0.0054,
+      "salariati_slog": 0.0045,
+      "active_imobilizate_slog": 0.0032
     }
   }
 ]
