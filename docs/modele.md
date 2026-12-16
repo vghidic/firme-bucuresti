@@ -19,11 +19,9 @@ Ambele folosesc aceleași date și aceeași încărcare a bilanțurilor
 
 | Ce | De unde | Obligatoriu? |
 |---|---|---|
-| Repository-ul | `git clone https://github.com/vghidic/firme-bucuresti.git` | da |
-| Python 3.14 | [python.org](https://www.python.org) sau `uv python install 3.14` | da |
 | Pachete: `pandas`, `numpy`, `scikit-learn` | `uv sync` (din `pyproject.toml`) sau `pip install` | da |
-| Bilanțurile data.gov.ro | sunt deja în git, în `data.gov.ro_filtered_cui/` | da (vin cu repo-ul) |
-| Profilul ANAF al firmelor (`firme.zip`, ~30 MB) | **nu e în git** (prea mare); se primește de la echipă, ca în `DATABASE_SETUP.md` | recomandat |
+| Bilanțurile data.gov.ro | sunt deja în git, în `data.gov.ro_filtered_cui/` | da |
+| Profilul ANAF al firmelor (`firme.zip`, ~30 MB) | se primește de la echipă | recomandat |
 
 Fără `firme.zip` modelele rulează, dar fără sector, formă juridică, vechime și
 rata de radiere. Scriptul afișează un avertisment `ATENȚIE: nu am găsit
@@ -31,33 +29,12 @@ firme.csv/firme.zip` și continuă.
 
 ### 1.2. Pași
 
-1. Clonează repo-ul și intră în folder:
-
-   ```powershell
-   git clone https://github.com/vghidic/firme-bucuresti.git
-   cd firme-bucuresti
-   ```
-
-2. Creează mediul și instalează pachetele. Varianta completă (tot proiectul):
-
-   ```powershell
-   uv sync
-   ```
-
-   Dacă `uv sync` nu merge (de exemplu, pachetul de scraping `stem` nu se
-   instalează), ajung doar pachetele pentru modele:
-
-   ```powershell
-   uv venv --python 3.14
-   uv pip install pandas numpy scikit-learn
-   ```
-
-3. Pune profilul firmelor în `dataset/firme.zip` (arhiva conține `firme.csv`).
+1. Pune profilul firmelor în `dataset/firme.zip` (arhiva conține `firme.csv`).
    Scripturile îl caută automat, în ordine, în: `dataset/firme.zip`,
    `dataset/firme.csv`, `firme.zip`, `firme/firme.csv`. Altă locație se dă cu
    `--firme cale\catre\firme.zip`.
 
-4. Rulează modelele din rădăcina proiectului:
+2. Rulează modelele din rădăcina proiectului:
 
    ```powershell
    uv run python src/model/train_model.py
@@ -67,7 +44,7 @@ firme.csv/firme.zip` și continuă.
    uv run python src/model/cluster_firme.py
    ```
 
-   Fiecare durează 1–3 minute. Rezultatele se suprascriu în `reports/model/`
+   Rezultatele se suprascriu în `reports/model/`
    și `reports/clustere/`.
 
 ### 1.3. Opțiuni utile
