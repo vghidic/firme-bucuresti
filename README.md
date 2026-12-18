@@ -46,3 +46,7 @@ Datele generale includ denumirea, starea de înregistrare ANAF, forma juridică,
 - predicția unei categorii de performanță, de exemplu „câștig bun”, „câștig slab”, „pierdere” sau „date insuficiente”, definită prin reguli explicite aplicate indicatorilor disponibili.
 
 **Cine l-ar folosi:** cercetători și jurnaliști (studii despre economia Capitalei și dinamica firmelor), analiști de piață (comparații pe CAEN și sectoare, după ce aceste câmpuri sunt derivate), studenți (curățare, deduplicare și analiză longitudinală) și cei care antrenează modele de regresie, clasificare sau serii temporale.
+
+## Curățare
+
+`src/cleanup/clean_firme.py` produce `dataset/firme_curate.csv`: păstrează coloanele ANAF neschimbate și adaugă forma juridică completată, tipul entității, CAEN pe 4 cifre cu secțiune, sectorul și un filtru `eligibil_model`. Regulile, proveniența fiecărei coloane și limitările setului sunt descrise în [docs/curatare-firme.md](docs/curatare-firme.md).
